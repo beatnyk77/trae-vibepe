@@ -12,6 +12,9 @@ interface PaymentModalProps {
   productName: string;
 }
 
+import { detectLocation } from '../lib/geo';
+import { initPaymentSession } from '../lib/payments';
+
 type Provider = 'Cashfree' | 'LemonSqueezy' | null;
 type PaymentStatus = 'idle' | 'processing' | 'success';
 
@@ -20,11 +23,12 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
   onClose,
   username,
   price,
-  currency,
+  currency: initialCurrency,
   productName
 }) => {
   const [loading, setLoading] = useState(true);
   const [country, setCountry] = useState<string | null>(null);
+  const [currency, setCurrency] = useState(initialCurrency);
   const [provider, setProvider] = useState<Provider>(null);
   const [status, setStatus] = useState<PaymentStatus>('idle');
 
@@ -34,57 +38,57 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
       setLoading(true);
       setStatus('idle');
       
-      // Simulate network request to Vibepe Edge / IPAPI
-      const detectLocation = async () => {
+      const init = async () => {
         try {
-          const res = await fetch('https://ipapi.co/json/');
-          const data = await res.json();
-          const detectedCountry = data.country_code || 'US';
+          const loc = await detectLocation();
+          setCountry(loc.country);
+          setCurrency(loc.currency);
           
-          setCountry(detectedCountry);
-          
-          // Vibepe Routing Logic
-          // India -> Cashfree (Low fees, UPI)
-          // Global -> Lemon Squeezy (Merchant of Record, Tax handling)
-          if (detectedCountry === 'IN') {
+          if (loc.country === 'IN') {
             setProvider('Cashfree');
           } else {
             setProvider('LemonSqueezy');
           }
         } catch (error) {
-          // Fallback to Global if IP check fails
-          setProvider('LemonSqueezy');
-          setCountry('US');
+           setProvider('LemonSqueezy');
+           setCountry('US');
         } finally {
           setLoading(false);
         }
       };
 
-      detectLocation();
+      init();
     }
   }, [isOpen]);
 
-  const handlePayment = () => {
+  const handlePayment = async () => {
     setStatus('processing');
     
-    // Simulate Provider Latency
-    setTimeout(() => {
-      setStatus('success');
-      
-      // Success Confetti
-      confetti({
-        particleCount: 150,
-        spread: 70,
-        origin: { y: 0.6 },
-        zIndex: 9999
-      });
+    try {
+      const session = await initPaymentSession(username, price, currency);
+      console.log('Payment Session Initialized:', session);
 
-      // Auto-close after success
+      // Simulate Provider Flow
       setTimeout(() => {
-        onClose();
-        setStatus('idle');
-      }, 3000);
-    }, 2000);
+        setStatus('success');
+        
+        confetti({
+          particleCount: 150,
+          spread: 70,
+          origin: { y: 0.6 },
+          zIndex: 9999
+        });
+
+        setTimeout(() => {
+          onClose();
+          setStatus('idle');
+        }, 3000);
+      }, 2000);
+
+    } catch (err) {
+      console.error(err);
+      setStatus('idle'); // In real app, show error state
+    }
   };
 
   return (
